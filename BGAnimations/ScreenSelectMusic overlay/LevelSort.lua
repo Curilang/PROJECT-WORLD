@@ -118,6 +118,34 @@ local function StepSound(wheel, sound)
 	step.index, step.items, step.section = index, items, section
 end
 
+-- Takes the cursor `steps` items down from the header, to `target`, WITHOUT one big Move: the engine cannot take a
+-- Move longer than the items it draws (WheelBase::RebuildWheelItems then reads before the start of its item list and the
+-- game crashes: a jump of 1000+ songs in ALL MUSIC did it). First the engine is asked to select the song itself; if it
+-- cannot (it looks for the last open section by name), the cursor goes there in short moves.
+local function JumpTo(wheel, target, steps)
+	if wheel.SelectSong and wheel:SelectSong(target) then
+		-- the selection changed without redrawing the items: one item forward and back redraws them all
+		wheel:Move(1); wheel:Move(0)
+		wheel:Move(-1); wheel:Move(0)
+		return
+	end
+	local total = wheel:GetNumItems()
+	local dist = steps
+	if total > 1 then
+		dist = dist % total
+		if dist > total / 2 then dist = dist - total end   -- the wheel is circular: the shorter way
+	end
+	local items = tonumber(THEME:GetMetric("MusicWheel", "NumWheelItems")) or 2
+	local chunk = math.max(1, items - 1)
+	local sign = (dist < 0) and -1 or 1
+	local left = math.abs(dist)
+	while left > 0 do
+		local n = math.min(chunk, left)
+		wheel:Move(sign * n); wheel:Move(0)
+		left = left - n
+	end
+end
+
 local function OpenStep(wheel)
 	local open = GAMESTATE:GetExpandedSectionName() or ""
 	if opened.name == nil then
@@ -156,9 +184,10 @@ local function OpenStep(wheel)
 	-- looks for the last open section by a name the theme's list never registers), so the list comes up closed and is
 	-- opened here. The cursor then goes back to the song the player was on (the engine's "preferred" song: the last
 	-- song the cursor was on, or the first song of the list chosen for a new player), not to the first song.
+	local target
 	if opened.atStart then
 		opened.atStart = false
-		local target = GAMESTATE:GetPreferredSong()
+		target = GAMESTATE:GetPreferredSong()
 		if target and LevelSort.EntrySong then
 			local dir = target:GetSongDir()
 			local i = 1
@@ -171,6 +200,10 @@ local function OpenStep(wheel)
 		end
 	end
 	step.mute = GetTimeSinceStart() + 0.4   -- (the cursor goes to the first song by itself: no sound)
+	if steps > OPEN_MOVE_ITEMS and target then
+		JumpTo(wheel, target, steps)
+		return
+	end
 	wheel:Move(steps)
 	wheel:Move(0)
 end
