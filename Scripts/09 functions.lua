@@ -2338,55 +2338,122 @@ local function GetSongOverride(song)
 	return folder and group[folder] or nil
 end
 
+local function ParseBPMSegments(timingData)
+	local raw
+	local ok = pcall(function() raw = timingData:GetBPMsAndTimes(true) end)
+	if not ok or type(raw) ~= "table" or #raw == 0 then
+		ok = pcall(function() raw = timingData:GetBPMsAndTimes() end)
+	end
+	if not ok or type(raw) ~= "table" then return {} end
+
+	local segments = {}
+	for i = 1, #raw do
+		local e, beat, bpm = raw[i], nil, nil
+		if type(e) == "string" then
+			local b, v = e:match("^([^=]+)=([^=]+)")
+			beat, bpm = tonumber(b), tonumber(v)
+		elseif type(e) == "table" then
+			beat, bpm = tonumber(e[1]), tonumber(e[2])
+		end
+		if beat and bpm then segments[#segments + 1] = { beat = beat, bpm = bpm } end
+	end
+	return segments
+end
+
+local function CalcCoreBPM(song, timingData, fallbackBPM)
+	local ok, result = pcall(function()
+		local segments = ParseBPMSegments(timingData)
+		if #segments == 0 then return fallbackBPM end
+
+		local firstSec, lastSec = 0, 0
+		pcall(function() firstSec = song:GetFirstSecond() end)
+		pcall(function() lastSec = song:GetLastSecond() end)
+		if lastSec <= firstSec then
+			pcall(function() lastSec = song:MusicLengthSeconds() end)
+		end
+
+		local durationByBpm = {}
+		for i = 1, #segments do
+			local bpm = segments[i].bpm
+			if bpm > 0 then
+				local startSec = math.max(firstSec, timingData:GetElapsedTimeFromBeat(segments[i].beat))
+				local nextSec = (i < #segments)
+					and timingData:GetElapsedTimeFromBeat(segments[i + 1].beat) or lastSec
+				local key = math.floor(bpm * 100 + 0.5)
+				durationByBpm[key] = durationByBpm[key] or { bpm = bpm, time = 0 }
+				durationByBpm[key].time = durationByBpm[key].time + math.max(0, nextSec - startSec)
+			end
+		end
+
+		local core, best = fallbackBPM, -1
+		for _, d in pairs(durationByBpm) do
+			if d.time > best then best = d.time; core = d.bpm end
+		end
+		return core
+	end)
+	if not ok then
+		Trace("CalcCoreBPM error: " .. tostring(result))
+		return fallbackBPM
+	end
+	return result
+end
+
 function GetChartBPMInfo(song, steps)
-	if not song or not steps then
-		return nil
-	end
-
+	if not song or not steps then return nil end
 	local timingData = steps:GetTimingData()
-	if not timingData then
-		return nil
+	if not timingData then return nil end
+
+	local minBPM, maxBPM
+	local ok = pcall(function()
+		local a = timingData:GetActualBPM()
+		minBPM, maxBPM = tonumber(a[1]), tonumber(a[2])
+	end)
+	if not ok or not minBPM or not maxBPM then
+		-- respaldo: calcular desde GetBPMs()
+		local list = {}
+		pcall(function() list = timingData:GetBPMs() end)
+		for _, v in ipairs(list or {}) do
+			v = tonumber(v)
+			if v then
+				minBPM = minBPM and math.min(minBPM, v) or v
+				maxBPM = maxBPM and math.max(maxBPM, v) or v
+			end
+		end
 	end
+	if not minBPM or not maxBPM then return nil end
 
-	local actual = timingData:GetActualBPM()
-	if not actual then
-		return nil
+	local coreBPM = CalcCoreBPM(song, timingData, maxBPM)
+	local hasChange = false
+	pcall(function()
+		local s = timingData:GetBPMs()
+		hasChange = s and #s > 1 or false
+	end)
+
+	local selected
+	if type(GetSongOverride) == "function" then
+		local songOverride = GetSongOverride(song)
+		local chartOverride
+		if songOverride and songOverride.charts then
+			chartOverride = songOverride.charts[tostring(steps:GetDifficulty())]
+		end
+		selected = chartOverride or songOverride
 	end
-
-	local minBPM = actual[1]
-	local maxBPM = actual[2]
-	local segments = timingData:GetBPMs()
-	local hasChange = segments and #segments > 1 or false
-
-	local songOverride = GetSongOverride(song)
-	local chartOverride
-
-	if songOverride and songOverride.charts then
-		chartOverride = songOverride.charts[tostring(steps:GetDifficulty())]
-	end
-
-	local selected = chartOverride or songOverride
 
 	if selected then
-		if selected.min then
-			minBPM = selected.min
+		if selected.min then minBPM = selected.min end
+		if selected.max then maxBPM = selected.max end
+		if selected.core then
+			coreBPM = selected.core
+		else
+			coreBPM = math.max(minBPM, math.min(maxBPM, coreBPM))
 		end
-
-		if selected.max then
-			maxBPM = selected.max
-		end
-
 		if selected.hideChange then
 			hasChange = false
-			minBPM = maxBPM
+			minBPM, coreBPM = maxBPM, maxBPM
 		end
 	end
 
-	return {
-		min = minBPM,
-		max = maxBPM,
-		hasChange = hasChange,
-	}
+	return { min = minBPM, core = coreBPM, max = maxBPM, hasChange = hasChange }
 end
 
 function RealSpeedCommand(item)

@@ -251,9 +251,28 @@ function FlareGauge.Init(pn)
 end
 
 -- The FLARE earned in the song (1..10), or nil if the player did not use FLARE or lost it.
+-- true if the player's chart was played to the end. "Send Notes Ended" (debug menu) ends the song early without failing
+-- the gauge, so we compare the rows judged (W1..W5 + Miss) with the rows the chart has after the player's mods
+-- (GetRadarPossible already accounts for TIMING CUT / FREEZE ARROW CUT / JUMP CUT).
+function FlareGauge.SongCompleted(pn, quiet)
+	local ss = STATSMAN:GetCurStageStats()
+	local pss = ss and ss:GetPlayerStageStats(pn)
+	if not pss then return true end
+	local ok, total = pcall(function() return pss:GetRadarPossible():GetValue("RadarCategory_TapsAndHolds") end)
+	if not ok or not total or total <= 0 then return true end
+	local judged = 0
+	for _, t in ipairs({ "TapNoteScore_W1", "TapNoteScore_W2", "TapNoteScore_W3", "TapNoteScore_W4",
+	                     "TapNoteScore_W5", "TapNoteScore_Miss" }) do
+		judged = judged + pss:GetTapNoteScores(t)
+	end
+	if not quiet then Trace("FlareGauge: judged rows " .. judged .. " / " .. total) end
+	return judged >= total
+end
+
 function FlareGauge.AchievedLevel(pn)
 	local st = FlareGauge.State[pn]
 	if not st or st.failed then return nil end
+	if not FlareGauge.SongCompleted(pn) then return nil end   -- song ended early: no FLARE
 	return st.level
 end
 

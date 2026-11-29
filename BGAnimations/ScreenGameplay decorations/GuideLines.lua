@@ -1,5 +1,6 @@
 local pn = ...
 local MAX_LINES = 80
+local MAX_SCAN = 400
 local active = false
 
 local function FieldX()
@@ -117,6 +118,80 @@ local function BuildLines(sigs, lastBeat)
 end
 
 ---------------------------------------------------------------
+-- #SCROLLS, #SPEEDS y #WARPS (misma lógica que el engine:
+-- TimingData::GetDisplayedBeat / GetDisplayedSpeedPercent)
+---------------------------------------------------------------
+local scrolls, speeds, warps = {}, {}, {}
+local monotone = true   -- true si ningún scroll es negativo
+
+-- Acepta tablas {beat, v1, v2, ...} o strings "beat=v1=v2" según el build
+local function ParseSegs(raw)
+    local out = {}
+    if type(raw) ~= "table" then return out end
+    for i = 1, #raw do
+        local e, v = raw[i], {}
+        if type(e) == "string" then
+            for n in e:gmatch("[^=]+") do v[#v+1] = tonumber(n) end
+        elseif type(e) == "table" then
+            for j = 1, #e do v[j] = tonumber(e[j]) end
+        end
+        if v[1] then out[#out+1] = v end
+    end
+    table.sort(out, function(a, b) return a[1] < b[1] end)
+    return out
+end
+
+local function Segs(td, method)
+    local raw
+    if pcall(function() raw = td[method](td, true) end) and type(raw) == "table" and #raw > 0 then
+        return ParseSegs(raw)
+    end
+    raw = nil
+    pcall(function() raw = td[method](td) end)
+    return ParseSegs(raw)
+end
+
+local function DisplayedBeat(b)
+    local out, i = 0, 1
+    while i < #scrolls and scrolls[i+1][1] <= b do
+        out = out + (scrolls[i+1][1] - scrolls[i][1]) * (scrolls[i][2] or 1)
+        i = i + 1
+    end
+    return out + (b - scrolls[i][1]) * (scrolls[i][2] or 1)
+end
+
+-- Sin el ajuste de delays que hace el engine para speeds en segundos (unit=1)
+local function SpeedPercent(td, beat, sec)
+    local n = #speeds
+    if n == 0 then return 1 end
+    local i = 1
+    while i < n and speeds[i+1][1] <= beat do i = i + 1 end
+    local s = speeds[i]
+    local ratio, len, unit = s[2] or 1, s[3] or 0, s[4] or 0
+    if len <= 0 then return ratio end
+    local prev = i > 1 and (speeds[i-1][2] or 1) or 1
+    local t
+    if unit == 1 then t = (sec - td:GetElapsedTimeFromBeat(s[1])) / len
+    else t = (beat - s[1]) / len end
+    if t >= 1 then return ratio end
+    return prev + (ratio - prev) * math.max(0, t)
+end
+
+-- Quita las líneas dentro de un warp: [inicio, inicio+largo)
+local function FilterWarps(lines)
+    if #warps == 0 then return lines end
+    local out, wi, wEnd = {}, 1, -math.huge
+    for _, ln in ipairs(lines) do
+        while warps[wi] and warps[wi][1] <= ln.beat + 1e-4 do
+            wEnd = math.max(wEnd, warps[wi][1] + (warps[wi][2] or 0))
+            wi = wi + 1
+        end
+        if ln.beat >= wEnd - 1e-4 then out[#out+1] = ln end
+    end
+    return out
+end
+
+---------------------------------------------------------------
 -- Y
 ---------------------------------------------------------------
 local recStd = THEME:GetMetric("Player","ReceptorArrowsYStandard")
@@ -132,29 +207,46 @@ local function Update()
     if not active then return end
     local pos = C.fromPlayer and C.ps:GetSongPosition() or GAMESTATE:GetSongPosition()
     local curBeat = C.useVisible and pos:GetSongBeatVisible() or pos:GetSongBeat()
+    local curSec = 0
+    if pos.GetMusicSecondsVisible then curSec = pos:GetMusicSecondsVisible()
+    elseif pos.GetMusicSeconds then curSec = pos:GetMusicSeconds() end
 
     local po    = C.po
-    local scale = 64 * (po:XMod() or 1)
+    local scale = 64 * (po:XMod() or 1) * SpeedPercent(C.td, curBeat, curSec)
     local rev   = po:Reverse()
     local dir   = 1 - 2*rev
     local base  = C.y0 + recStd + (recRev - recStd)*rev + C.off
+    local curDisp = DisplayedBeat(curBeat)
 
     -- first line
     while idx > 1 and lines[idx-1].beat >= curBeat - 1 do idx = idx - 1 end
     while idx < #lines and lines[idx].beat < curBeat - 1 do idx = idx + 1 end
 
-    local n = 0
-    for i = 0, MAX_LINES-1 do
+    local n, lastPx, lastMeasure = 0, nil, false
+    for i = 0, MAX_SCAN - 1 do
         local ln = lines[idx + i]
         if not ln then break end
-        local px = (ln.beat - curBeat) * scale
-        if px > SCREEN_HEIGHT * 1.2 then break end      -- out of screen
-        n = n + 1
-        local q = quads[n]
-        q.a:y(base + dir*px)
-        if q.measure ~= ln.measure then
-            q.measure = ln.measure
-            q.a:zoomtoheight(ln.measure and 2 or 1):diffusealpha(ln.measure and 1 or 0.25)
+        local px = (ln.disp - curDisp) * scale
+        if monotone and px > SCREEN_HEIGHT * 1.2 then break end   -- out of screen
+        if math.abs(px) <= SCREEN_HEIGHT * 1.2 then
+            local q
+            if lastPx and math.abs(px - lastPx) < 0.5 then
+                -- apiladas (scroll 0 / speed 0): una sola, prefiriendo la de compás
+                if ln.measure and not lastMeasure then
+                    q = quads[n]
+                    lastMeasure = true
+                end
+            else
+                if n >= MAX_LINES then break end
+                n = n + 1
+                q = quads[n]
+                lastPx, lastMeasure = px, ln.measure
+                q.a:y(base + dir*px)
+            end
+            if q and q.measure ~= ln.measure then
+                q.measure = ln.measure
+                q.a:zoomtoheight(ln.measure and 2 or 1):diffusealpha(ln.measure and 1 or 0.25)
+            end
         end
     end
     for j = lastShown+1, n do quads[j].a:visible(true) end
@@ -175,7 +267,26 @@ local af = Def.ActorFrame{
             local td = steps:GetTimingData()
             local endBeat = math.max(song:GetLastBeat(),
                 td:GetBeatFromElapsedTime(song:MusicLengthSeconds()))
-            lines = BuildLines(GetTimeSignatures(song, steps), endBeat)
+
+            scrolls = Segs(td, "GetScrolls")
+            if #scrolls == 0 or scrolls[1][1] > 0 then table.insert(scrolls, 1, {0, 1}) end
+            monotone = true
+            for _, s in ipairs(scrolls) do
+                if (s[2] or 1) < 0 then monotone = false end
+            end
+
+            speeds = Segs(td, "GetSpeeds")
+            if #speeds == 0 or speeds[1][1] > 0 then table.insert(speeds, 1, {0, 1, 0, 0}) end
+
+            warps = Segs(td, "GetWarps")
+
+            lines = FilterWarps(BuildLines(GetTimeSignatures(song, steps), endBeat))
+            for _, ln in ipairs(lines) do ln.disp = DisplayedBeat(ln.beat) end
+            C.td = td
+
+            -- Diagnóstico de formato (ITGmania/OutFox): descomenta si algo no cuadra
+            -- Trace(("GuideLines %s: scrolls=%d speeds=%d warps=%d lines=%d"):format(
+            --     tostring(pn), #scrolls, #speeds, #warps, #lines))
         end
         self:sleep(BeginReadyDelay()+SongMeasureSec()-0.3):queuecommand("Start")
     end,

@@ -51,4 +51,49 @@ for pn in ivalues(GAMESTATE:GetHumanPlayers()) do
 	end
 end
 
+-- "Send Notes Ended" guard (debug menu): the engine saves the high score (grade, PFC/MFC mark...) of a song that was
+-- ended early as if it had been played. While the song runs, SAVE SCORES is forced OFF at the stage/song/current levels
+-- (the player's choice in ModsLevel_Preferred is never touched). It goes back to ON as soon as every player has had all
+-- the rows of the chart judged, or has failed, so a normal clear and a normal fail are saved as usual.
+if not GAMESTATE:IsCourseMode() then
+	local levels = { "ModsLevel_Stage", "ModsLevel_Song", "ModsLevel_Current" }
+	local function SetSave(v)
+		for _, lvl in ipairs(levels) do
+			local so = GAMESTATE:GetSongOptionsObject(lvl)
+			if so then pcall(function() so:SaveScore(v) end) end
+		end
+	end
+	local function AllDone()
+		local ss = STATSMAN:GetCurStageStats()
+		if not ss then return true end
+		for pn in ivalues(GAMESTATE:GetHumanPlayers()) do
+			local pss = ss:GetPlayerStageStats(pn)
+			if pss and not pss:GetFailed() and not FlareGauge.SongCompleted(pn, true) then return false end
+		end
+		return true
+	end
+	local armed = false
+	t[#t+1] = Def.Actor{
+		OnCommand=function(self)
+			armed = false
+			if GAMESTATE:IsDemonstration() then return end
+			local so = GAMESTATE:GetSongOptionsObject("ModsLevel_Preferred")
+			local ok, v = pcall(function() return so:SaveScore() end)
+			if ok and v == false then return end   -- the player already chose not to save
+			armed = true
+			SetSave(false)
+			self:queuecommand("Check")
+		end,
+		CheckCommand=function(self)
+			if not armed then return end
+			if AllDone() then
+				armed = false
+				SetSave(true)
+				return
+			end
+			self:sleep(0.05):queuecommand("Check")
+		end,
+	}
+end
+
 return t

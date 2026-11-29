@@ -239,7 +239,7 @@ R.SpeedValue = {
 -- Read-only line: the actual speed at the minimum / core / maximum BPM.
 R.SpeedInfo = {
 	kind = "info",
-	follows = "SpeedValue",   -- the box lights up when that row is selected
+	follows = "SpeedValue", -- the box lights up when that row is selected
 	info = function(pn)
 		local song = GAMESTATE:GetCurrentSong()
 		local steps = GAMESTATE:GetCurrentSteps(pn)
@@ -251,12 +251,13 @@ R.SpeedInfo = {
 		local factor
 		if t == "RealSpeed" then factor = SpeedCurrent(pn) / b.max else factor = SpeedCurrent(pn) end
 		return {
-			min  = math.floor(b.min * factor + 0.5),
-			core = math.floor(b.max * factor + 0.5),
-			max  = math.floor(b.max * factor + 0.5),
+			min = math.floor(b.min * factor + 0.5),
+			core = math.floor((b.core or b.max) * factor + 0.5),
+			max = math.floor(b.max * factor + 0.5),
 		}
 	end,
 }
+
 
 -- FLARE level saved per player: 0 = none, 1..9 = I..IX, 10 = EX, 11 = FLOATING.
 function POMenu.FlareLevel(pn)
@@ -785,7 +786,7 @@ R.SaveScores = ChoiceRow{
 	choices = { "ON", "OFF" },
 	get = function(pn) return GetSongOpt("SaveScore") == false and 2 or 1 end,
 	set = function(pn, idx) SetSongOpt("SaveScore", idx == 1) end,
-	explain = "ON saves your score. OFF plays without saving the score.",
+	explain = "ON saves your score and FLARE GAUGE if it's ON.\n\nOFF plays without saving either.",
 }
 
 -- ============================================================================

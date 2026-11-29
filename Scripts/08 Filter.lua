@@ -50,6 +50,13 @@ local VERSIONS = {
 	{ id = "SN", label = "SuperNOVA - SuperNOVA2" },
 	{ id = "MAX", label = "MAX - EXTREME" },
 	{ id = "1ST", label = "1st - 5thMIX" },
+	{ id = "CLUB", label = "CLUB VERSION" },
+	{ id = "SOLO", label = "BASSMIX - 2000" },
+	{ id = "EX2", label = "EXTREME2" },
+	{ id = "HP", label = "HOTTEST PARTY" },
+	{ id = "DDR", label = "DanceDanceRevolution" },
+	{ id = "UM", label = "ULTRAMIX" },
+	{ id = "UV", label = "UNIVERSE" },
 	{ id = "OTHER", label = "OTHER" },
 	{ id = "ITG", label = "ITG PACKS" },   -- only listed when a pack has an itg.ini file
 }
@@ -64,6 +71,13 @@ local VERSION_OF = {
 	["ddr supernova"] = "SN", ["ddr supernova2"] = "SN",
 	["ddr max"] = "MAX", ["ddr max2"] = "MAX", ["ddr extreme"] = "MAX",
 	["ddr 1st"] = "1ST", ["ddr 2ndmix"] = "1ST", ["ddr 3rdmix"] = "1ST", ["ddr 4thmix"] = "1ST", ["ddr 5thmix"] = "1ST",
+	["ddr 2ndmix club ver.1"] = "CLUB", ["ddr 2ndmix club ver.2"] = "CLUB",
+	["ddr solo 2000"] = "SOLO", ["ddr solo bassmix"] = "SOLO",
+	["ddr extreme 2"] = "EX2", ["ddr strike"] = "EX2",
+	["ddr hp"] = "HP", ["ddr hp 2"] = "HP", ["ddr hp 3"] = "HP", 
+	["ddr i"] = "DDR", ["ddr ii"] = "DDR",
+	["ddr ultramix"] = "UM", ["ddr ultramix 2"] = "UM", ["ddr ultramix 3"] = "UM", ["ddr ultramix 4"] = "UM",
+	["ddr universe"] = "UV", ["ddr universe 2"] = "UV", ["ddr universe 3"] = "UV",
 }
 
 -- version id -> flare skill group

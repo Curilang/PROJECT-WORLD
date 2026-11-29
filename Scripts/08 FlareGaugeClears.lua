@@ -80,6 +80,18 @@ function FlareGauge.StageClear(pn, song, steps, occurrence, total)
 	return lv or nil
 end
 
+-- false when the player turned SAVE SCORES off (song option "SaveScore"): then no FLARE is saved either.
+function FlareGauge.SavingScores()
+	for _, lvl in ipairs({ "ModsLevel_Preferred", "ModsLevel_Song" }) do
+		local so = GAMESTATE:GetSongOptionsObject(lvl)
+		if so then
+			local ok, v = pcall(function() return so:SaveScore() end)
+			if ok and v == false then return false end
+		end
+	end
+	return true
+end
+
 -- Saves the FLARE earned in the current song. Called when the results screen loads.
 function FlareGauge.SaveClear(pn)
 	local lv = FlareGauge.AchievedLevel(pn)
@@ -87,7 +99,7 @@ function FlareGauge.SaveClear(pn)
 	local steps = GAMESTATE:GetCurrentSteps(pn)
 	RecordStage(pn, song, steps, lv)
 	local dir = ProfileDir(pn)
-	if not (lv and song and steps and dir) then return end
+	if not (lv and song and steps and dir) or not FlareGauge.SavingScores() then return end
 	local t = LoadClears(dir)
 	local key = ChartKey(song, steps)
 	if (t[key] or 0) >= lv then return end
