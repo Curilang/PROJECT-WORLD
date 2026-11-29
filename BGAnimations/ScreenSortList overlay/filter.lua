@@ -650,8 +650,6 @@ function FilterMenu.Input(event)
 			if catIndex == DESELECT_INDEX then
 				catIndex = BACK_INDEX
 				Sound("change_sound") -- sound: "Method"
-			elseif catIndex < BACK_INDEX then
-				ToggleMode()
 			end
 		elseif b == "MenuRight" or b == "Right" or b == "Start" then
 			if catIndex == BACK_INDEX then
